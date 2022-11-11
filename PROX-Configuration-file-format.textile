@@ -1,0 +1,419 @@
+UNDER CONSTRUCTION
+
+The configuration file is divided into multiple sections, each of which is used to define some parameters and options. Sections are created using the [section name] syntax. The list of sections, where # represents an integer, is as follows:
+
+bc. [eal options]
+[port #]
+[variables]
+[defaults]
+[global]
+[core #]
+
+In each section, entries are created using the key=value syntax. Comments are created using the ; symbol: all characters from the ; symbol to the end of line are ignored. A # symbol at the beginning of the section name comments the whole section out: all entries in the section are treated as comments and are ignored. For example:
+
+bc. [#core 1]
+; this is a comment
+parameter name=parameter value ; this entry is ignored because the section is commented out
+
+h1. [eal options]
+
+The following parameters are supported:
+
+bc. -m  ; Specifies the amount of memory used. If not provided, all hugepages will be used.
+-n  ; Specifies the number of memory channels. Use -n4 for latest Intel Xeon based platforms
+-r  ; Specifies the number of memory ranks.
+eal ; Specifies DPDK EAL extra options. Those options will be passed blindly to DPDK.
+
+h1. [port #]
+
+DPDK ports are usually referenced by their port_id, i.e. an integer starting from 0. Using port_id in the configuration file is tedious, since the same port_id can appear at different places (rx port, tx port, routing tables), and those ports might change (e.g. if cables are swapped). In order to make the configuration file easier to read and modify, DPDK ports are given a name with the name= option. The name serves as the reference, and in addition, it will show up in the display at runtime.
+
+| **Parameter**  | **Example** | **Description** |
+| name  | inet0  | Use inet0 to later refer to this port|
+| mac | hardware| value can be: hardware, random or a literal MAC address (XX:XX:XX:XX:XX:XX)|
+| rx desc | 256| number of descriptors to allocate for reception|
+| tx desc | 256 |number of descriptors to allocate for transmission|
+|promiscuous| yes| enable promiscuous mode|
+| all_rx_queues | yes| Use all rx queues for that port. If set to 'no', only one queue of that port will be "consumed", each time the port is referenced in the rx port variable in the core section. When the all_rx_queues is set to 'yes' for a port, you should NOT reference that port more than once in the rx port variables. The default is all_rx_queues=no.|
+| strip crc | yes| enable CRC stripping|
+|disable tx offload| 6 |disable tx offloads such as CRC checksums. Use values of DEV_TX_OFFLOAD_ defines from DPDK. E.g. DEV_TX_OFFLOAD_IPV4_CKSUM=2 and DEV_TX_OFFLOAD_UDP_CKSUM=4|
+|vlan | yes|enable rx vlan stripping and tx vlan inserting (only supported started DPDK 18.08)|
+|mtu size|9000|set the MTU size i.e. maximum receive packet length. This will enable reception of jumbo frames if MTU size is bigger than 1518 bytes|
+|rss|yes|enable RSS|
+|lsc|no|While lsc is disabled for drivers known to not provide support, this option explicitely overrides these settings.|
+|rx_ring|dpdk_ring_name|use DPDK ring as an interface (receive side)|
+|tx_ring|dpdk_ring_name|use DPDK ring as an interface (transmit side)|
+|multicast|01:00:5e:01:02:03|Enable reception of multicast. Multiple multicast addresses can be specified (one multicast address per line). Supported from PROX 19.05. See also igmp ipv4 in core/task section.|
+|vdev|gen_tap|Creates a TAP device (gen_tap) and passes some packets (e.g. ARP, ICMP, BGP) to the Linux stack.|
+|local ipv4|21.22.23.24|Local IP address of the system. This IP address is assigned to the vdev TAP device. (vdev needs to be specified)|
+
+h1. [variables]
+
+Variables can be defined in the configuration file using the $varname=value syntax. Variables defined on the command line (-w varname=value) take precedence and do not create conflicts with variables defined in the configuration file. Variables are used in the configuration file using the $varname syntax: each instance of $varname is replaced by its associated value. This is typically useful if the same parameter must be used at several places. For instance, you might want to have multiple load balancers, all transmitting to the same set of worker cores. The list of worker cores could then be defined once in a variable:
+
+bc. [variables]
+$wk=1s0-5s0
+
+Then, a load balancer definition would use the variable:
+
+bc. [core 6s0]
+name=LB
+task=0
+mode=lbnetwork
+tx cores=$wk task=0
+...
+
+And the section defining the worker cores would be:
+
+bc. [core $wk]
+name=worker
+task=0
+mode=qinqencapv4
+...
+
+h1. [defaults]
+
+The default value of some options can be overridden using the [defaults] section:
+
+| **Parameter** | **Example** | **Description** |
+| mempool size | 16K| number of mbufs per task, relevant when task receives from a port. this is the n argument provided to rte_mempool_create() |
+| qinq tag | 0xa888| Set qinq tag for all tasks. The result of adding this option is the same as adding qinq tag= to each task |
+| memcache size | 128| number of mbufs cached per core, default is 256 this is the cache_size argument provided to rte_mempool_create() |
+
+h1. [global]
+
+The following parameters are supported:
+
+| **Parameter** | **Example** | **Description** |
+|name | BNG| Name of the configuration, which will be shown in the title box at runtime.|
+|start time| 10 | Time in seconds after which average statistics will be started. Default value is 0.|
+|duration time|30|Runtime duration in seconds, counted after start time. This is typically useful to automate testing using different parameters: PROX automatically exits when the runtime duration has elapsed. Initialization and start time are not included in this runtime duration. For example, if start time is set to 10 and duration time is set to 30, the total execution time (after initialization) will be 40 seconds. Default value is 0, which means infinity and prevents PROX from automatically exiting.|
+|shuffle|yes|When this parameter is set to yes, the order of mbufs within mempools is randomized to simulate a system that has been warmed up. Default value is no.|
+|disable cmt|yes|Disable CMT (for instance when CMT will be used by tools external from PROX)|
+|mp rings|yes|Use multi producer rings instead of many single producer rings|
+|enable bypass|yes|Enable runtime bypass of some cores (e.g. qos). This will use multi producer rings internally.|
+|cpe table map| if0, if1|map the port number defined in the cpe table with port names (which are in turn remapped to DPDK port numbers through the usual PROX config file). This is useful for instance to use the same cpe table for a 2-ports, 4-ports and 8-ports PE.|
+|log buffer size|1m|Runtime log buffer size. Instead of writing to prox.log, the log will be written runtime to memory. The memory log will be written to prox.log file when PROX exits.|
+|pre cmd|ls|Arbitrary system commands to run while reading cfg. This option can occur multiple times.|
+|unique mempool per socket|yes|Use Only one mempool per socket, shared between all cores on that socket.|
+|heartbeat timeout|120|Supported from PROX 19.05. Expressed in seconds.
+This timer is started when the first command is received from the TCP socket. The timer is reset at each command received through the TCP socket. If the timer expires, then 
+* all cores are stopped
+* the TCP socket is closed, causing an error at the client side.
+The feature helps in case a script starts PROX and the traffic generated through PROX is so high that it causes issues to the control plane. 
+If not specified or set to 0, there is no heartbeat timeout.|
+
+h1. [core #]
+
+Cores can be configured by means of a set of [core #] sections, where # represents either:
+
+* an absolute core number: e.g. on a 10-core, dual socket system with hyper-threading, cores are numbered from 0 to 39;
+* a core number, the letter 's', and a socket number: this allows selecting per-socket cores, independently from their interleaved numbering;
+* a core number and the letter 'h': this allows selecting the hyper-thread sibling of the specified core;
+* a dash-separated range of core numbers;
+* a comma-separated list of core numbers;
+* any combination of the above;
+* or a variable whose value complies with the above syntax.
+
+The socket and hyper-thread syntax makes it easier to use the same configuration file on several platforms, even if their core numbering differs (e.g. interleaving rule or number of cores per socket).
+
+Each core can be assigned with a set of tasks, each running one of the implemented packet processing modes.
+
+The following parameters are supported:
+
+| **Parameter** | **Example** | **Description** |
+|name|worker|Name assigned to the core, displayed in front of task 0.|
+|task|0|Each core can run a set of tasks, sequentially numbered from 0. This logically splits the [core #] section into subsections.|
+|mode|qinqencapv4|Specifies the packet processing mode performed by the task. Supported modes are: acl, classify, decapnsh, encapnsh, gen, genl4, gredecap, greencap, impair, ipv6_decap, ipv6_encap, l2fwd, lat, lb5tuple, lbnetwork, lbpos, lbqinq, mirror, nat, nop, police, qinqdecapv4, qinqencapv4, qos, read, routing, tagmpls and unmpls. In addition to these packet processing modes, the master mode must be assigned to exactly one task, running alone on one core.|
+|sub mode| l3 |Some modes provide packet processing variants, which can be selected using this parameter. Examples of sub modes are: l3, trtcm (for police mode).|
+|rx port|inet0|Name of the DPDK port from which the task receives packets. This name must be defined in a [port #] section. When several tasks receive from the same DPDK port, a distinct queue is configured for each task. A memory pool of mbufs will be allocated on the socket of this core/task, and associated with the DPDK port/queue. Note that you can also specify a list of ports, delimited by a comma.|
+|rx ring|yes|When set to yes, this parameter specifies that the task receives packets from one or more internal DPDK rings, rather than from a DPDK port. The list of tasks sending packets to those rings does not need to be specified here: it is automatically determined from the "tx cores" parameters of those tasks.|
+|tx port|cpe0|Name of the DPDK port used by the task to send packets. This name must be defined in a [port #] section. When several tasks send to the same DPDK port, a distinct queue is configured for each task. Unlike the rx port, only 1 tx port can be specified.|
+|tx ports from routing table|inet0,inet1|Names of the DPDK ports used by the task to send packets. These names must be defined in [port #] sections. For each packet, the task performs LPM lookup in the routing table to obtain the Next-Hop index. The associated Next-Hop entry provides the Out-Port index, which is used to select the relevant DPDK port from the specified list.|
+|tx ports from cpe table|cpe0,cpe1 remap=cpe0,cpe1|Names of the DPDK ports used by the task to send packets. These names must be defined in [port #] sections. The CPE table is maintained by tasks running the qinqdecapv4 and qinqencapv4 modes. It is typically populated from ARP packets received from the CPE side, when the "handle arp" parameter is set to yes. Otherwise, it is populated from all packets received from the CPE side, which can impact performance. Entries in the CPE table associate traffic flows with the CPE port where reply packets from the Internet side should be sent back. This parameter specifies the list of CPE ports and how learned traffic flows should be mapped to them. It consists of a mandatory comma-separated list of DPDK port names, followed by the optional "remap=" key whose value is a comma-separated list of pipe-separated lists of DPDK port names. The identity mapping, either explicitly created (e.g. as "cpe0,cpe1 remap=cpe0,cpe1") or implicitly defaulted (e.g. as "cpe0,cpe1"), specifies that reply packets from the Internet side should be sent to the same CPE port in the list where the traffic flow was initially observed. Traffic that was initially observed on multiple ports can be sent to a single port by specifying the set as a pipe-separated list. For example, to map traffic initially observed on either cpe0 or cpe2 to cpe0 and traffic initially observed on either cpe1 or cpe3 to cpe1, specify "cpe0,cpe1 remap=cpe0 'insert pipe symbol here' cpe2,cpe1'insert pipe symbol here'cpe3".|
+|tx cores from routing table|7s0h,8s0|This option is analogous to "tx ports from routing table" except that the destinations are cores instead of ports.|
+|tx cores from cpe table|7s0h,8s0|This option is analogous to "tx ports from cpe table" except that the destinations are cores instead of ports.|
+|tx cores|1s0t1 proto=ipv4|Transmit packet to a set of cores for further handling. Unless the core supports some type of load balancing, only one destination core can be provided and the protocol can't be provided. If this line is used for lbqinq mode, the packet's protocol will determine which line ring will be used. The example shows how IPv4 packets are sent to task 1 on cores 1s0. A second line "1s0t2 proto=ipv6" could be added that sends arp packets to the same cores using task 2. Here, the task specified can be 0, 1, 2 ... referring to tasks running on destination cores. Alternatively the task ID can be appended with 'p' or 'm' (for example t0p). If 'p' is used, packets will be sent to the "control plane" portion running on the the core. A separate ring is maintained and polled at a slower pace. If 'm' is used, the rings for messages will be used. This last option is useful when connecting with the master core. The master core would have something similar to "tx cores=1s0t0m". Commands that are handled by other cores than the master core require these type of connection. Examples of such commands are "route add" and "rule add".|
+|tx cores from cpe table|1s1,1s1h remap=p0,p1|This option is analogous to "tx ports from cpe table". The destinations are cores instead of ports. The remapping ("remap=") is NOT optional for this option.|
+|cpe table timeout ms|1500000|The number of milliseconds to wait after adding (or refreshing) an element in the cpe table. This is how ageing is implemented. If timeout is set to 0, aging is disabled.|
+|handle arp|yes|Enabling ARP handling means that the cpe table will be updated only on arp packets. Disabling it will cause the cpe table to be updated on every packet.|
+|drop|yes|Enabling this will make PROX block on packet transmission instead of the default behavior to drop packets when the sw/hw destination queue is full.|
+|mempool size|4K|The number of elements to configure in the memory pool which is associated to the port/queue from which this task is receiving from. KMG suffix can be used here (where 1K = 1024, 1M = 1048576, ...).|
+|ring size||Size of the ring used for outgoing packets from a core. This option is only useful if the task is transmitting to other cores and not to ports.|
+|memcache size|256|Size of the memory cache of the memory pool associated with the port where the task is receiving packets from.|
+|byte offset||Offset in units of bytes to the byte within a packet used for position based load balancing.|
+|lpm size|1024|The size of the local LPM table (only useful if local lpm is enabled).|
+|qinq|yes|For ACL, turning qinq off will shift the offsets where the 5-tuple (IP proto, IP source address, IP destination address, L4 source port, L4 destination port) is expected to be found. If this option is enabled, SVLAN and CVLAN will also be checked.|
+|network side|yes|Changes the worker byte offset from 15 to 19 for IPv4 and 23 to 39 for IPv6.|
+|users||Number of users to use for a policer task.|
+|mark|yes|If mark is enabled, the routing task will write the result of a policer into the MPLS header experimental bits|
+|mark green|1|Defines what experimental bits to write in the MPLS header for packets with green colors.|
+|mark yellow|2|Defines what experimental bits to write in the MPLS header for packets with yellow colors.|
+|mark red|3|Defines what experimental bits to write in the MPLS header for packets with red colors.|
+|untag mpls||Remove any MPLS headers.|
+|add mpls||Add an MPLS header.|
+|src mac||Source MAC address to write. Useful for l2fwd task that does not send directly to a port.|
+|dst mac||Destination MAC address to write. Useful for L2 forwarding which writes both the source and destination MAC addresses.|
+|etype||The expected Ethernet type in when running the handle_untag tag. When another Ethernet type is encounted by the untag task, the packet is dropped.|
+|fast path handle arp||ARP packets are multiplexed together with other packets when they enter the worker core. By default, this option is disabled causing ARP packets to arrive through separate rings which are polled at a lower frequency.|
+|qinq tag|0x0091|EtherType of QinQ Service tag. Default value is 0xA888, i.e. the standard 802.1ad Service tag EtherType 0x88A8, expressed in host byte order.|
+|local ipv4|21.22.23.24|Local IP address of the system.|
+|local ipv6|::1|Local IP address (version 6) of the system.|
+|tunnel hop limit|5|Used in ipv6_encap to set the hop limit in the IPv6 header of outgoing packets. This is the maximum number of hops before the outgoing packet is dropped along the path towards the remote tunnel endpoint.|
+|mbuf size|2048|Set the mbuf size.
+Usually only need for debugging.|
+|cache set|1|Define the cache set being used. Cache sets are defined within the cache_set section (whose only parameter is mask)|
+|mempool name|xyz|Define the name for the mempool RX task - default is core_%u_port_%u_pool|
+
+h2. L3 submode
+
+L3 submode will take packets from the "rx port", and transmit the packets on the "tx port". The destination MAC address is obtained through ARP (Address Resolution Protocol). When a packet needs to be sent to a destination IP, PROX is first checking if it already has the MAC address for that IP address. If yes, it will use that MAC, otherwise it will send an ARP request on the "tx port". Upon resolution of that destination IP, PROX will start forwarding the packets received on "rx port". Any packet (including the first packet) received for that destination IP address will be dropped till the MAC address is resolved through the reception of an ARP reply.
+
+In case L3 submode is applied, following parameters can be used in the [core #] section:
+
+| **Parameter** | **Example** | **Description** |
+|arp timeout|3600000|ARP timeout. ARP entry will be cleared if not updated within this time. Default is 15 days|
+|arp update time|1000|ARP update time. An ARP request will be sent after this time elapsed to update the entry in the MAC table.
+ARP requests are only sent when PROX need to send a packet (i.e. if there are no packets sent to IP xyz, PROX will not update MAC for IP wyz)|
+|local ipv4|192.168.25.3|IPv4 IP address used to identify which ARP requests to reply to.
+ARP requests received for other IP addresses will be ignored|
+|gateway ipv4|192.168.25.254|Define a gateway so that ARP requsts will be sent to this IP address|
+
+h2. l2fwd mode
+
+l2fwd mode will take packets from the "rx port", and transmit the packets on the "tx port", changing the source and destination MAC addresses. By default, the source MAC address of the inbound packet, is used as the destination MAC for the outbound packet. The source MAC of the outbound packet is the MAC address of the outgoing port.
+
+h2. QOS mode
+
+In case QOS mode is applied, following parameters can be used in the [core #] section:
+
+| **Parameter** | **Example** | **Description** |
+|pipes|4K|Number of pipes to configure for QoS Shaping.|
+|queue size|128|Size of the queue to be used for QoS Shaping.|
+|subport tb rate|1250000000|Token bucket rate at the level of a subport. (expressed in bytes/sec)|
+|subport tb size|40000|Size of the token bucket at the level of a subport.|
+|subport tc 0 rate|40000|Token bucket rate for traffic class 0. (expressed in bytes/sec)|
+|subport tc 1 rate|40000|Token bucket rate for traffic class 1. (expressed in bytes/sec)|
+|subport tc 2 rate|40000|Token bucket rate for traffic class 2. (expressed in bytes/sec)|
+|subport tc 3 rate|40000|Token bucket rate for traffic class 3. (expressed in bytes/sec)|
+|subport tc rate|40000|Token bucket rate for all (0-3) traffic classes. (expressed in bytes/sec)|
+|subport tc period|40|Time in milliseconds before the tokens in the token associated with a traffic class are replenished.|
+|pipe tb rate|40000|Token bucket rate at the level of a pipe. (expressed in bytes/sec)|
+|pipe tb size|100000|Size of the token bucket at the level of a pipe.|
+|pipe tc rate|4000|Token bucket rate for all (0-3) traffic classes at the level of a pipe. (expressed in bytes/sec)|
+|pipe tc 0 rate|4000|Token bucket rate for traffic class 0 at the level of a pipe. (expressed in bytes/sec)|
+|pipe tc 1 rate|4000|Token bucket rate for traffic class 1 at the level of a pipe. (expressed in bytes/sec)|
+|pipe tc 2 rate|4000|Token bucket rate for traffic class 2 at the level of a pipe. (expressed in bytes/sec)|
+|pipe tc 3 rate|4000|Token bucket rate for traffic class 3 at the level of a pipe. (expressed in bytes/sec)|
+|pipe tc period|10|Time in milliseconds before the tokens in the token associated with a traffic class at the level of a pipe are replenished.|
+|classify|yes|If this option is enabled, traffic class, queue ID and pipe will be written in the mbuf structure. Only supported by QoS, police, qinq_encap4 and qinq_encap6 modes|
+|dscp|dscp_table|Same as CLASSIFY|
+|user table|user_table|Define the user table|
+
+h2. POLICE mode
+
+In case POLICE mode is applied, following parameters can be used in the [core #] section:
+
+| **Parameter** | **Example** | **Description** |
+|police action|drop|io=green,yellow	Action to take in policer task. In this specific example, green input packets that are recolored to yellow will be dropped. The syntax here is "ACTION io=IN_COLOR,OUT_COLOR". both IN_COLOR and OUT_COLOR are either red, yellow or green. ACTION can be red, yellow, green or drop.|
+|cir|12500|Committed information rate for a Two Rate Three Color Marker or a Single Rate Three Color Marker.|
+|cbs|5000|Committed information size for a Two Rate Three Color Marker or a Single Rate Three Color Marker.|
+|pir|12500|Peak Information Rate for a Two Rate Three Color Marker.|
+|pbs|5000|Peak bucket size for a Two Rate Three Color Marker.|
+|ebs|1518|Excess burst size for a Single Rate Three Color Marker.|
+|classify|yes|If this option is enabled, traffic class, queue ID and pipe will be written in the mbuf structure.|
+
+h2. CLASSIFY mode
+
+In case CLASSIFY mode is applied, following parameters can be used in the [core #] section:
+
+| **Parameter** | **Example** | **Description** |
+|dscp|dscp_table|Define the dscp table|
+
+h2. GEN mode
+
+In case GEN mode is applied, following parameters can be used in the [core #] section:
+
+| **Parameter** | **Example** | **Description** |
+|bps|1250000000|Bytes per second to generate packets. This option is relevant for tasks with mode=gen. It is used to set the speed of those tasks at initialization time.|
+|random|XX00XX11|A string that describes a random field. The string has to be 8, 16, 24, or 32 characters which defines a randomized field of 1, 2, 3 or 4 bytes respectively. Each character in the string can be either 0, 1 (for fixed bits) or X (for randomized bits). The randomized bits are generated with a uniform distribution. The example shown defines a 1 byte random field which can take any of the 16 following values: 3, 7, 11, 15, 67, 71, 75, 79, 131, 135, 139, 143, 195, 199, 203, 207.|
+|rand_offset|6|Defines where the place the previously defined random field. Note that multiple random fields can be defined by repeated random= followed by random_offset= options. An example where multiple randomized fields are used is in the case of QinQ packet generation where both the SVLAN and the CVLAN are randomized separately.|
+|pcap file|/tmp/a.pcap|Defines the pcap file that will be used to construct packets for generation.|
+|pkt inline|00 00 01 00 00 01 00 00 02 00 00 02 08 00 45 00 00 1c 00 01 00 00 40 11 f7 7d c0 a8 01 01 c0 a8 01 01 13 88 13 88 00 08 55 7b|Defines the packet format as a sequence of bytes (each expressed in hexadecimal notation). The option is useful to avoid having to supply a set of pcap files together with each configuration file that uses mode=gen tasks. Instead, the packet structures are embedded inside the configuration file. Multiple packet structures cannot be described through this configuration. In that case, a pcap file is mandatory.|
+|lat pos|42|Describes where to put a 4-byte timestamp in the packet. Note that the packet length should be longer than "lat pos" + 4 bytes to avoid truncation of the timestamp. When this option is used for mode=gen tasks, the 4-byte timestamp is added to the packet. When it is used for mode=lat task, it defines where the timestamp is to be read from. Note that the SUT workload might cause the position of the timestamp to change (i.e. due to encapsulation). In that case, the lat pos used for generation (mode=gen) will be different than the lat pos used for latency (mode=lat).|
+|sig pos|46|Describes where to put a 4-byte signature in the packet. Note that the packet length should be longer than "sig pos" + 4 bytes to avoid truncation of the signature. When this option is used for mode=gen tasks, the 4-byte signature is added to the packet. When it is used for mode=lat task, it defines where the signature is to be read from. Note that the SUT workload might cause the position of the signature to change (i.e. due to encapsulation). In that case, the sig pos used for generation (mode=gen) will be different than the sig pos used for latency (mode=lat)
+The signature is used by the lat core to differentiate between "dataplane" packets (counted as such) and other packet types (such as ARP,  or packets generated by a switch), which do not contain PROX generated timestamps.|
+|signature|0xdeadbeef|Define the signature which ill be (or not) enabled by sig pos|
+|accuracy pos|56|Describes where to put a 4-byte accuracy in the packet. Note that the packet length should be longer than "accuracy pos" + 4 bytes to avoid truncation of the accuracy. When this option is used for mode=gen tasks, the 4-byte accuracy is added to the packet. When it is used for mode=lat task, it defines where the acuracy is to be read from. Note that the SUT workload might cause the position of the accuracy to change (i.e. due to encapsulation). In that case, the accuracy pos used for generation (mode=gen) will be different than the accuracypos used for latency (mode=lat)
+The accuracy written in the packet represents the tx accuracy for packet sent "64 packets" ago. It is used by the lat core, together with the rx accuracy to determine if the calculated latency is below the maximum accuracy defined.|
+|packet id pos|50|Describes where to put a 5-byte packet ID in the packet. Note that the packet length should be longer than "packet id pos" + 5 bytes to avoid truncation of the signature. When this option is used for mode=gen tasks, the 5-byte packet id is added to the packet. When it is used for mode=lat task, it defines where the packet idis to be read from. Note that the SUT workload might cause the position of the packet id to change (i.e. due to encapsulation). In that case, the packet id pos used for generation (mode=gen) will be different than the packet id pos used for latency (mode=lat)
+The 5-bytes packet id is made of 4 bytes packet ID and 1 byte generator ID.
+Packet ID is needed to enable accuracy feature. It is also needed to get runtime detection of losd packets.|
+|lat|yes|Turns on the latency feature. Using the lat pos option is not sufficient. In addition, lat=yes needs to be specified as well.|
+|pkt size|60|Size of the packet to generate. This takes precedence over the length of the packet read from the pcap file.|
+|imix|64,64,128,1500|Specifies the packet sizes that will be used in a loop while generating packets with a maximum of 127 packet sizes. Can NOT be used together with "pkt size" or "pcap file", and needs to come after the "pkt inline" parameter.|
+|loop|yes|When generating from PCAP, loop over the PCAP|
+|keep src mac|yes|If set to yes, keep the src mac defined in the inline packet. If set to no replace the src mac defined in the inline packet by the mac of the port|
+|min bulk size|1|Set the minimum bulk size.
+PROX will try to send to NIC bulks as small as possible, while achieving the desired rate (a small bulk size is difficult to maintain at high rates)
+A small bulk size (like 1) might result in poor performance, as PROX might send many small bulks, which might hit PCI throughput related issues.|
+|max bulk size|32|Set the maximum bulk size.
+The option might be used to avoid PROX sending big bulcks of packets|
+|tx crc|yes|Set by default. If not set, PROX will not calculate the checksum of the packets before xmitting them|
+|number of packets|300|Number of packets to be generated.|
+
+h2. LAT mode
+
+In case LAT mode is applied, following parameters can be used in the [core #] section:
+
+| **Parameter** | **Example** | **Description** |
+|lat pos|42|same as for GEN mode|
+|sig pos|46|same as for GEN mode|
+|packet is pos|50|same as for GEN mode|
+|accuracy pos|56|same as for GEN mode|
+|signature|0xdeadbeef|same as for GEN mode|
+|accuracy_limit nsec|5000|Set the accuracy limit (in nanoseconds). Packets whose accuracy is higher then this will not be accounted for latency statistics|
+|latency bucket size|10|Set the bucket size for latency histograms.
+The size of each bucket is 1 cycle << latency bucket size. For a latency bucket size of 11, this results in (1 cycle << 11) = 2048 cycles = ~1 microsecond at 2GHz (2000/2048MHz = ~1 usec)
+There is a hardcoded number of 128 buckets. Hence, for a latency bucket size of 11, there will be 128 buckets of ~1 micro-seconds (for 2 GHz). Any latency higher than ~132 microseconds will be recordred in the last bucket.|
+|buffer size|1000000|Set the size of the latency buffer. All latency statistics are written runtime within that buffer until buffer is full; subsequent latency statics are not written to the buffer. The buffer will be written to latency.rx_%u.txt and latency.tx_%ud.txt file when PROX closes.
+This option might be used to view (post-mortem) the latency of all packets (until the buffer is full), and is very useful to debug latency related issues|
+
+h2. ROUTING mode
+
+In case ROUTING mode is applied, following parameters can be used in the [core #] section:
+
+| **Parameter** | **Example** | **Description** |
+|route table|routing_table|Define the routing table|
+|local_ipm|yes|Instead of using a shared LPM table (one per socket), use a separate instance in this task. If the "route add" command is to be used, this should be enabled.|
+
+h2. QINQ_DECAP mode
+
+In case QINQ_DECAP mode is applied, following parameters can be used in the [core #] section:
+
+| **Parameter** | **Example** | **Description** |
+|route table|routing_table|Same as for ROUTING|
+|user table|user table|Same as for QOS|
+|tx crc|yes|Same as GEN|
+
+h2. QINQ_ENCAP mode
+
+In case QINQ_ENCAP mode is applied, following parameters can be used in the [core #] section:
+
+| **Parameter** | **Example** | **Description** |
+|dscp|dscp_table|Same as CLASSIFY|
+|cpe table|cpe_table|Define the CPE table|
+|user table|user_table|Same as for QOS|
+|tx crc|yes|Same as GEN|
+|local ipv4|1.2.3.4|outer IP address used when GRE encapsulating the packet|
+
+h2. IMPAIR mode
+
+In case IMPAIR mode is applied, following parameters can be used in the [core #] section:
+
+| **Parameter** | **Example** | **Description** |
+|delay ms|10|Delay the packet by this time (in milli seconds). Used by impair mode.|
+|delay us|10|Same as above, in micro-seconds|
+|random delay us|10|Same as above, but the delay introduced is random (between 0 and 10 in this example)|
+|probability|99.999|Define the percentage of packets being forwarded. This example means that 0.001% of the packets will be dropped.|
+
+h2. CGNAT mode
+
+note that we can only send packets on a DPDK port, not an internal PROX ring. PROX will query the port for a MAC, and will fail when querying a ring
+
+When packets are coming from the public side, this mode will look in the NAT table for an entry with the proper IP address, UDP port and port on which the request came in on the private side. If that is found, the packet is sent on the proper private port with the private addresses and UDP ports. If not found, the packet is discarded.
+
+In case CGNAT mode is applied, following parameters can be used in the [core #] section:
+
+| **Parameter** | **Example** | **Description** |
+|private|yes|private side of the NAT|
+|nat_table|nat_table|name of the nat table. This nat table is usually  created from a lua file (i.e. the lua section contains something like nat_table = dofile("cgnat_table.lua").|
+|route table|routing_table|Same as for ROUTING|
+|local lpm|yes|Same as for ROUTING|
+
+h2. ACL mode	
+
+In case ACL mode is applied, following parameters can be used in the [core #] section:
+
+| **Parameter** | **Example** | **Description** |
+|rules|acl_table|Define the name of the acl table|
+|max rules|10240|Maximum number of rules to support in ACL.|
+
+h2. IPV6_ENCAP and IPV6_DECAP modes
+
+In case IPV6_ENCAP or IPV6_DECAP  mode is applied, following parameters can be used in the [core #] section:
+
+| **Parameter** | **Example** | **Description** |
+|lookup port mask|0xffc0|16-bit value used as bitmask when doing a look-up based on a layer 4 port value (and possibly additional fields). This is used by ipv6_encap and ipv6_decap to implement a lwAFTR workload where each tunnel has an assigned combination of public IPv4 address and range of ports ("Port Set"). The Port Set is derived from the ports in the packets by applying this mask.|
+|tun_bindings|bindings|Define the bindings table (as created by lua)|
+|tx crc|yes|Same as for GEN|
+|local ipv6|fe80:0000:0000:0000:0100:00ff:fe00:0000|outer IP address used when encapsulating|
+
+h2. GRE_ENCAP_DECAP mode
+
+In case GRE_ENCAP_DECAP mode is applied, following parameters can be used in the [core #] section:
+
+| **Parameter** | **Example** | **Description** |
+|tbf rate|3000|Token bucket rate for GRE encap-decap policer.|
+|tbf size|10000|Token bucket size for GRE encap-decap policer.|
+|tx crc|yes|Same as for GEN|
+
+h2. UNTAG mode
+
+In case UNTAG mode is applied, following parameters can be used in the [core #] section:
+
+| **Parameter** | **Example** | **Description** |
+|ether type|0xa888|Ethernet type which will be untagged. Warning is returned (and packet dropped) if wrong packet is received.|
+
+h2. DUMP mode
+
+In case DUMP mode is applied, following parameters can be used in the [core #] section:
+
+| **Parameter** | **Example** | **Description** |
+|number of packets|100|Number of packets stored (runtime) and dumped (at exit)|
+
+h2. GENL4 mode
+
+In case GENL4 mode is applied, following parameters can be used in the [core #] section:
+
+| **Parameter** | **Example** | **Description** |
+|streams|streams|Define the streams lua table|
+|concur_conn|8192|Set the number of concurrent connections|
+|max setup rate|150000|Set the maximum setup rate, e.g. 150K connections per seconds|
+
+h2. FM mode
+
+In case FM mode is applied, following parameters can be used in the [core #] section:
+
+| **Parameter** | **Example** | **Description** |
+|flow table size|1000|Number of entries in the flow table|
+|dpi engine|string|Set the DPI engine (which will be dlopened)|
+|dpi engine arg|string|DPI Arguments|
+
+h2. ESP ENC mode
+
+In case ESP ENC mode is applied, following parameters can be used in the [core #] section:
+
+| **Parameter** | **Example** | **Description** |
+|remote ipv4|1.2.3.4|Outer destination IP address used when encoding|
+|local ipv4|5.6.7.8|Outer src IP address used when encoding|
+
+h2. IRQ mode
+
+In case IRQ mode is applied, following parameters can be used in the [core #] section:
+
+| **Parameter** | **Example** | **Description** |
+|irq debug|yes|Enable debugging for IRQ mode |
+
+h2. swap mode
+
+swap mode will take packets from the "rx port", and transmit the packets on the "tx port", changing the source and destination MAC addresses, IP addresses and UDP/TCP ports.
+
+By default, the source MAC address of the inbound packet, is used as the destination MAC for the outbound packet. The source MAC of the outbound packet is the MAC address of the outgoing port. IP source and destination are swapped, as well as source and destination UDP/TCP ports.
+
+IPV6 packets are discarded.
+
+In case swap mode is applied, following parameters can be used in the [core #] section:
+
+| **Parameter** | **Example** | **Description** |
+|igmp ipv4|224.1.1.3|Enable swap answering IGMP Query with IGMP Join messages. See also multicast parameter in port section. Supported from PROX 19.05|
